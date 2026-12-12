@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Report Verification – RadSa Physics</title>
+<style>
+  :root{--navy:#1f4e79;--ink:#1c2430;--muted:#5b6675;--line:#dde3ea;--ok:#1e7d45;--okbg:#e9f6ee;--bad:#b42318;--badbg:#fdecea;--bg:#f4f6f9}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Times New Roman",Times,serif}
+  header{background:var(--navy);color:#fff;padding:18px 16px}
+  header .w{max-width:640px;margin:0 auto;display:flex;align-items:center;gap:12px}
+  .logo{width:42px;height:42px;border-radius:50%;border:2px solid #fff;display:grid;place-items:center;font-weight:700;letter-spacing:.5px}
+  header b{display:block;font-size:18px}
+  header span{font-size:13px;opacity:.85}
+  main{max-width:640px;margin:22px auto;padding:0 16px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px}
+  h1{font-size:20px;margin:0 0 6px}
+  p.sub{margin:0 0 16px;color:var(--muted);font-size:14px}
+  label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
+  input{font-family:inherit;width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:8px;font-size:16px;text-transform:uppercase}
+  button{font-family:inherit;margin-top:16px;width:100%;padding:12px;border:0;border-radius:8px;background:var(--navy);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
+  #res{margin-top:18px;display:none;border-radius:10px;padding:16px}
+  #res.ok{display:block;background:var(--okbg);border:1px solid #b6e0c4}
+  #res.bad{display:block;background:var(--badbg);border:1px solid #f3b8b2}
+  #res h2{margin:0 0 10px;font-size:18px}
+  .ok h2{color:var(--ok)} .bad h2{color:var(--bad)}
+  table{width:100%;border-collapse:collapse;font-size:15px}
+  td{padding:6px 0;border-top:1px solid rgba(0,0,0,.06);vertical-align:top}
+  td:first-child{color:var(--muted);width:38%;padding-right:10px}
+  .note{font-size:13px;color:var(--muted);margin-top:10px}
+  .contact{margin-top:18px;font-size:14px;color:var(--muted)}
+  .contact a{color:var(--navy);font-weight:600;text-decoration:none}
+  footer{text-align:center;color:var(--muted);font-size:12px;margin:24px 0}
+</style>
+</head>
+<body>
+<header><div class="w"><div class="logo">RS</div><div><b>RadSa Physics Consultancies &amp; Training</b><span>FANR Licence No. FANR/SP/2025/004</span></div></div></header>
+<main>
+  <div class="card">
+    <h1>Report verification</h1>
+    <p class="sub">Check that a QC or safety assessment report was issued by RadSa. Enter the report reference and the verification code printed next to the signature, or scan the QR code on the report.</p>
+    <form id="f" autocomplete="off">
+      <label for="r">Report reference</label>
+      <input id="r" placeholder="RSP-RSA-MAMMO-MIBC-2612-18-1" required>
+      <label for="c">Verification code</label>
+      <input id="c" placeholder="XXXX-XXXX" required>
+      <button type="submit">Verify report</button>
+    </form>
+    <div id="res"></div>
+    <div class="contact">Questions about a report: <a href="mailto:ahmed@radsaphysics.com">ahmed@radsaphysics.com</a> · <a href="tel:+971524026409">+971 52 402 6409</a></div>
+  </div>
+</main>
+<footer>RadSa Physics Consultancies &amp; Training · Dubai, UAE</footer>
+<script>
+const enc = new TextEncoder();
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+const norm = (r, c) => r.trim().toUpperCase() + "|" + c.trim().toUpperCase().replace(/\s/g, "");
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
+let DATA = null;
+async function load() {
+  if (DATA) return DATA;
+  const r = await fetch("data.json?" + Date.now(), {cache: "no-store"});
+  DATA = await r.json(); return DATA;
+}
+async function verify(ref, code) {
+  const out = document.getElementById("res");
+  out.className = ""; out.innerHTML = "";
+  try {
+    const k = norm(ref, code);
+    const id = hex(await crypto.subtle.digest("SHA-256", enc.encode("id|" + k)));
+    const d = await load();
+    const e = d.r[id];
+    if (!e) throw new Error("not found");
+    const keyRaw = await crypto.subtle.digest("SHA-256", enc.encode("key|" + k));
+    const key = await crypto.subtle.importKey("raw", keyRaw, "AES-GCM", false, ["decrypt"]);
+    const b = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0));
+    const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: b(e.n)}, key, b(e.v));
+    const info = JSON.parse(new TextDecoder().decode(plain));
+    out.className = "ok";
+    out.innerHTML = `<h2>✓ Genuine RadSa report</h2><table>
+      <tr><td>Report reference</td><td><b>${esc(info.ref)}</b></td></tr>
+      <tr><td>Facility</td><td>${esc(info.facility)}</td></tr>
+      <tr><td>Report</td><td>${esc(info.report)}</td></tr>
+      <tr><td>Report date</td><td>${esc(info.date)}</td></tr>
+      <tr><td>Signed by</td><td>${esc(info.signed_by)}</td></tr></table>
+      <p class="note">The details above must match the report in your hands. If any detail differs, the report has been altered — please contact us.</p>`;
+  } catch (err) {
+    out.className = "bad";
+    out.innerHTML = `<h2>✗ Report not found</h2><p style="margin:0">No RadSa report matches this reference and code. Check both values on the report. If they are correct, the report may not be genuine — please contact us.</p>`;
+  }
+  out.scrollIntoView({behavior: "smooth", block: "nearest"});
+}
+document.getElementById("f").addEventListener("submit", ev => {
+  ev.preventDefault(); verify(document.getElementById("r").value, document.getElementById("c").value);
+});
+const q = new URLSearchParams(location.search);
+if (q.get("r") && q.get("c")) {
+  document.getElementById("r").value = q.get("r"); document.getElementById("c").value = q.get("c");
+  verify(q.get("r"), q.get("c"));
+}
+</script>
+</body>
+</html>
